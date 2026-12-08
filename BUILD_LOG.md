@@ -28,3 +28,10 @@
 - **Files changed** - `app.py` (GET /api/health), `.gitignore` (pytest cache exclusions), `README.md` (tests, health, and Vercel setup), and `BUILD_LOG.md` (this entry). Verified that `requirements.txt` is already flat UTF-8 and kept it as the runtime dependency list.
 - **Libraries / features added** - pytest for local development only, redacted LangSmith test traces in the configured project with a -tests suffix, a dependency-free liveness route, and Vercel packaging.
 - **Run / test** - `.\.venv-workboard\Scripts\python.exe -m pytest -q -p no:cacheprovider` passed all four tests and all four redacted traces were confirmed in LangSmith. Verified http://127.0.0.1:8000/api/health and checked the Vercel ASGI entry point, static assets, and dotenv build step locally. No cloud deployment was performed.
+
+## Prompt #5 - Replace the PostgreSQL driver for Vercel Python 3.12
+
+- **Files created** - None.
+- **Files changed** - `requirements.txt` (replaced Psycopg 3 with psycopg2-binary 2.9.13), `app.py` (RealDictCursor, JSON adaptation, and transaction, connection, and error handling), and `BUILD_LOG.md` (this entry).
+- **Libraries / features added** - psycopg2-binary 2.9.13. Preserved the existing SQL, API responses, and optimistic revision checks.
+- **Run / test** - `.\.venv-workboard\Scripts\python.exe -m pytest -q -p no:cacheprovider` passed all four tests on Python 3.13 and the same suite passed on Python 3.12. Verified Supabase reads, connection cleanup, JSONB writes, retries, and revision conflicts with rollback. Confirmed a CPython 3.12 Linux x86-64 wheel resolves. Restarted the local app at http://127.0.0.1:8000.

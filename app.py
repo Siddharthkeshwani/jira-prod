@@ -1,15 +1,16 @@
+from contextlib import closing, contextmanager
 from datetime import date
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, Literal
 from uuid import UUID
 
-import psycopg
+import psycopg2
 from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from psycopg.types.json import Jsonb
+from psycopg2.extras import Json, RealDictCursor
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from ai import DraftPlan, DraftRequest, DraftUnavailable, draft_plan
@@ -67,7 +68,9 @@ class Board(BaseModel):
 def connect():
     if not DATABASE_URL:
         raise HTTPException(503, "Set DATABASE_URL in .env to your Supabase Session Pooler URL.")
-    return psycopg.connect(DATABASE_URL, connect_timeout=8, sslmode="require")
+    return psycopg2.connect(
+        DATABASE_URL, connect_timeout=8, sslmode="require", cursor_factory=RealDictCursor
+    )
 
 
 def initialize(connection):
@@ -75,24 +78,32 @@ def initialize(connection):
     with INITIALIZE_LOCK:
         if initialized:
             return
-        with connection.transaction():
-            connection.execute("SELECT pg_advisory_xact_lock(725031148, 1)")
-            connection.execute("CREATE SCHEMA IF NOT EXISTS workboard")
-            connection.execute("""
+        with connection, connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(725031148, 1)")
+            cursor.execute("CREATE SCHEMA IF NOT EXISTS workboard")
+            cursor.execute("""
                 CREATE TABLE IF NOT EXISTS workboard.board (
                     id integer PRIMARY KEY CHECK (id = 1),
                     revision bigint NOT NULL DEFAULT 0,
                     content jsonb NOT NULL DEFAULT '{"members": [], "tasks": []}'::jsonb
                 )
             """)
-            connection.execute("INSERT INTO workboard.board (id) VALUES (1) ON CONFLICT DO NOTHING")
+            cursor.execute("INSERT INTO workboard.board (id) VALUES (1) ON CONFLICT DO NOTHING")
         initialized = True
 
 
-def database_error(error: psycopg.Error):
+@contextmanager
+def board_cursor():
+    with closing(connect()) as connection:
+        initialize(connection)
+        with connection, connection.cursor() as cursor:
+            yield cursor
+
+
+def database_error(error: psycopg2.Error):
     message = error.diag.message_primary or str(error).strip()
     # Connection errors can include connection parameters or server addresses.
-    if isinstance(error, psycopg.OperationalError) and error.sqlstate is None:
+    if isinstance(error, psycopg2.OperationalError) and error.pgcode is None:
         message = message.splitlines()[0] if message else "Connection failed."
         if any(marker in message.casefold() for marker in ("postgresql://", "password=", "dbname=")):
             message = "Connection failed. Check the Supabase Session Pooler URL."
@@ -120,13 +131,11 @@ def create_draft(body: DraftRequest):
 @app.get("/api/board", response_model=Board)
 def read_board():
     try:
-        with connect() as connection:
-            initialize(connection)
-            revision, content = connection.execute(
-                "SELECT revision, content FROM workboard.board WHERE id = 1"
-            ).fetchone()
-            return {"revision": revision, **content}
-    except psycopg.Error as error:
+        with board_cursor() as cursor:
+            cursor.execute("SELECT revision, content FROM workboard.board WHERE id = 1")
+            row = cursor.fetchone()
+            return {"revision": row["revision"], **row["content"]}
+    except psycopg2.Error as error:
         raise database_error(error) from error
 
 
@@ -134,20 +143,19 @@ def read_board():
 def save_board(board: Board):
     content = board.model_dump(mode="json", exclude={"revision"})
     try:
-        with connect() as connection:
-            initialize(connection)
-            saved = connection.execute(
+        with board_cursor() as cursor:
+            cursor.execute(
                 """UPDATE workboard.board SET content = %s, revision = revision + 1
                    WHERE id = 1 AND revision = %s RETURNING revision""",
-                (Jsonb(content), board.revision),
-            ).fetchone()
+                (Json(content), board.revision),
+            )
+            saved = cursor.fetchone()
             if saved:
-                return {"revision": saved[0], **content}
-            revision, current = connection.execute(
-                "SELECT revision, content FROM workboard.board WHERE id = 1"
-            ).fetchone()
-            if revision == board.revision + 1 and current == content:
-                return {"revision": revision, **content}
+                return {"revision": saved["revision"], **content}
+            cursor.execute("SELECT revision, content FROM workboard.board WHERE id = 1")
+            row = cursor.fetchone()
+            if row["revision"] == board.revision + 1 and row["content"] == content:
+                return {"revision": row["revision"], **content}
             raise HTTPException(409, "Someone else saved this board. Reload the latest board and reapply your edits.")
-    except psycopg.Error as error:
+    except psycopg2.Error as error:
         raise database_error(error) from error
