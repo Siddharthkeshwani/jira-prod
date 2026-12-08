@@ -135,3 +135,8 @@ textarea { resize: vertical; }
   h1 { font-size: 1.625rem; }
 }
 #stages .drop { outline: 2px solid var(--accent); }
+
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; }
+.sign-in { width: min(100%, 26rem); padding: 16px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; }
+#sign-in-error { color: var(--accent); }
+#sign-in-error:empty { display: none; }

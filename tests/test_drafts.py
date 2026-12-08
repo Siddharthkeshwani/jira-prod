@@ -1,6 +1,7 @@
 import json
 from contextlib import suppress
 from unittest.mock import Mock
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -9,6 +10,7 @@ from langsmith import traceable, tracing_context
 
 import ai
 import app as workboard
+from security import Actor
 
 traced_test = traceable(process_inputs=lambda _: {}, run_type="chain")
 
@@ -39,8 +41,10 @@ def draft_endpoint(monkeypatch, trace_session):
     project = workboard.SETTINGS.get("LANGSMITH_PROJECT") or "workboard"
     monkeypatch.setattr(
         workboard, "SETTINGS",
-        {**workboard.SETTINGS, "GROQ_API_KEY": "mock-key", "LANGSMITH_PROJECT": f"{project}-tests"},
+        {**workboard.SETTINGS, "REDIS_URL": None, "FALLBACK_LLM_API_KEY": None,
+         "GROQ_API_KEY": "mock-key", "LANGSMITH_PROJECT": f"{project}-tests"},
     )
+    monkeypatch.setattr(workboard, "verified_user", Mock(return_value=Actor(uuid4(), "editor")))
     provider = Mock(return_value=httpx.Response(
         200,
         request=httpx.Request("POST", f"{ai.GROQ_URL}/chat/completions"),
@@ -51,7 +55,9 @@ def draft_endpoint(monkeypatch, trace_session):
         enabled=trace_session is not None,
         client=trace_session,
         project_name=workboard.SETTINGS["LANGSMITH_PROJECT"],
-    ), TestClient(workboard.app) as client:
+    ), TestClient(workboard.app, headers={
+        "Authorization": "Bearer mock-token", "Idempotency-Key": str(uuid4()),
+    }) as client:
         yield client, provider
 
 

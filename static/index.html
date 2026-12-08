@@ -12,7 +12,10 @@
   <header class="mast">
     <div class="wrap mast-inner">
       <a class="brand" href="/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Workboard</a>
-      <button type="button" id="team" disabled>Team members</button>
+      <div class="account-actions">
+        <button type="button" id="team" disabled>Team members</button>
+        <button type="button" id="sign-out" hidden>Sign out</button>
+      </div>
     </div>
   </header>
   <main class="wrap">
@@ -24,6 +27,15 @@
       <button type="button" id="create" disabled>+ New task</button>
     </div>
     <noscript>Enable JavaScript to use the task board.</noscript>
+    <section id="sign-in" class="sign-in" aria-labelledby="sign-in-heading" hidden>
+      <form id="sign-in-form" method="post" action="/api/auth/login">
+        <h2 id="sign-in-heading">Sign in to Workboard</h2>
+        <label>Email<input name="email" type="email" autocomplete="username" required maxlength="320"></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+        <p id="sign-in-error" role="status"></p>
+        <button type="submit" class="primary">Sign in</button>
+      </form>
+    </section>
     <nav id="stages" aria-label="Workflow stage"></nav>
     <div id="board" class="board" aria-busy="true">
       <p class="message">Loading board&hellip;</p>

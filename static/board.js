@@ -9,6 +9,10 @@ const create = get("create");
 const team = get("team");
 const retry = get("retry");
 const notice = get("notice");
+const signInPanel = get("sign-in");
+const signInForm = get("sign-in-form");
+const signInError = get("sign-in-error");
+const signOutButton = get("sign-out");
 const taskDialog = get("task-dialog");
 const taskForm = get("task-form");
 const teamDialog = get("team-dialog");
@@ -26,6 +30,10 @@ const taskTitle = taskForm.elements.title;
 const collapsedCards = new Set();
 
 let draft;
+let actor;
+let authenticated = false;
+let draftSubmit;
+let boardSubmit;
 let savedContent;
 let busy = false;
 let dragId;
@@ -60,9 +68,14 @@ function dirty() {
   return draft && content() !== savedContent;
 }
 
+function canEdit() {
+  return authenticated && (actor.role === "editor" || actor.role === "admin");
+}
+
 function controls() {
-  apply.disabled = busy || !dirty();
-  create.disabled = team.disabled = busy || !draft;
+  apply.disabled = busy || !canEdit() || !dirty();
+  create.disabled = team.disabled = busy || !canEdit() || !draft;
+  signOutButton.disabled = busy;
   apply.textContent = busy && draft ? "Applying..." : "Apply changes";
 }
 
@@ -77,7 +90,7 @@ function stageChange() {
 }
 
 function moveTask(task, status, restoreFocus = false) {
-  if (busy || task.status === status) return;
+  if (busy || !canEdit() || task.status === status) return;
   task.status = status;
   selectStage(status);
   stageChange();
@@ -136,6 +149,7 @@ function touchHandle(task, card) {
 }
 
 function removeTask(task) {
+  if (!canEdit()) return;
   const children = draft.tasks.filter((item) => item.parent_id === task.id);
   const message = children.length ? "Remove this task and all its subtasks?" : "Remove this " + (task.parent_id ? "subtask?" : "task?");
   if (!confirm(message)) return;
@@ -148,7 +162,7 @@ function removeTask(task) {
 function removeButton(task) {
   const button = element("button", "remove-task", "Remove");
   button.type = "button";
-  button.disabled = busy;
+  button.disabled = busy || !canEdit();
   button.setAttribute("aria-label", "Remove " + task.title);
   button.addEventListener("click", () => removeTask(task));
   return button;
@@ -170,7 +184,7 @@ function checklistItem(task, memberNames) {
   const check = element("input");
   check.id = "check-" + task.id;
   check.type = "checkbox";
-  check.disabled = busy;
+  check.disabled = busy || !canEdit();
   check.checked = task.status === "released";
   check.addEventListener("change", () => {
     task.status = check.checked ? "released" : "todo";
@@ -184,7 +198,7 @@ function checklistItem(task, memberNames) {
   if (task.description) row.append(element("p", "meta task-description", task.description));
   const edit = element("button", "", "Edit");
   edit.type = "button";
-  edit.disabled = busy;
+  edit.disabled = busy || !canEdit();
   edit.setAttribute("aria-label", "Edit " + task.title);
   edit.addEventListener("click", () => openTask(task));
   const controls = element("div", "card-controls");
@@ -195,7 +209,7 @@ function checklistItem(task, memberNames) {
 
 function taskCard(task, memberNames, subtasks) {
   const card = element("article", "card");
-  card.draggable = !busy;
+  card.draggable = !busy && canEdit();
   card.addEventListener("dragstart", (event) => {
     if (event.target !== card) return;
     dragId = task.id;
@@ -206,7 +220,7 @@ function taskCard(task, memberNames, subtasks) {
   card.addEventListener("dragend", endDrag);
 
   const title = element("button", "task-title", task.title);
-  title.disabled = busy;
+  title.disabled = busy || !canEdit();
   title.addEventListener("click", () => openTask(task));
   const person = memberNames.get(task.assignee_id) || "no one";
   card.append(title, element("p", "meta", "Assigned to " + person));
@@ -215,16 +229,16 @@ function taskCard(task, memberNames, subtasks) {
   const actions = element("div", "card-controls");
   const status = element("select");
   status.id = "status-" + task.id;
-  status.disabled = busy;
+  status.disabled = busy || !canEdit();
   status.setAttribute("aria-label", "Status for " + task.title);
   options(status, stages, task.status);
   status.addEventListener("change", () => moveTask(task, status.value, true));
   actions.append(status);
   const add = element("button", "", "+ Subtask");
-  add.disabled = busy;
+  add.disabled = busy || !canEdit();
   add.addEventListener("click", () => openTask(null, task));
   actions.append(add, removeButton(task));
-  if (!busy) actions.append(touchHandle(task, card));
+  if (!busy && canEdit()) actions.append(touchHandle(task, card));
   card.append(actions);
 
   const details = element("details", "task-details");
@@ -293,6 +307,7 @@ function render() {
 }
 
 function openTask(task, parent) {
+  if (!canEdit()) return;
   editingId = task?.id;
   parentId = task?.parent_id || parent?.id || null;
   const parentTask = parentId && draft.tasks.find((item) => item.id === parentId);
@@ -322,6 +337,7 @@ function cancelDraft() {
 }
 
 function resetPlan() {
+  draftSubmit = undefined;
   cancelDraft();
   draftStatus.textContent = "";
   review.hidden = true;
@@ -398,6 +414,8 @@ draftButton.addEventListener("click", async () => {
     return;
   }
   const prompt = "Title: " + title + (description ? "\nDescription: " + description : "");
+  const body = JSON.stringify({ problem: prompt });
+  draftSubmit = submitKey(draftSubmit, body);
   const controller = new AbortController();
   draftRequest = controller;
   draftButton.disabled = true;
@@ -406,8 +424,8 @@ draftButton.addEventListener("click", async () => {
   try {
     const plan = await request({
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ problem: prompt }),
+      headers: { "Content-Type": "application/json", "Idempotency-Key": draftSubmit.key },
+      body,
       signal: controller.signal,
     }, "/api/drafts");
     if (draftRequest !== controller || !taskDialog.open) return;
@@ -429,6 +447,7 @@ draftButton.addEventListener("click", async () => {
 
 taskForm.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (!canEdit()) return;
   const fields = taskForm.elements;
   const title = fields.title.value.trim();
   if (!title) {
@@ -482,6 +501,7 @@ function listMembers() {
 
 teamForm.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (!canEdit()) return;
   const input = teamForm.elements.name;
   const name = input.value.trim();
   if (!name) {
@@ -506,18 +526,29 @@ for (const dialog of [taskDialog, teamDialog]) {
   });
 }
 
+function submitKey(previous, body) {
+  return previous?.body === body ? previous : { body, key: crypto.randomUUID() };
+}
+
 async function request(config, path = "/api/board") {
   const response = await fetch(path, { cache: "no-store", ...config });
-  const payload = await response.json();
+  if (response.status === 204) return null;
+  const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = Array.isArray(payload.detail)
       ? payload.detail.map(({ msg }) => msg).join(" ") : payload.detail;
-    throw new Error(detail || "Request failed (" + response.status + ").");
+    if (response.status === 401 && !path.startsWith("/api/auth/")) {
+      showSignIn("Your session expired. Sign in to continue.");
+    }
+    const error = new Error(detail || "Request failed (" + response.status + ").");
+    error.status = response.status;
+    throw error;
   }
   return payload;
 }
 
 async function loadBoard() {
+  if (!authenticated) return;
   if (dirty() && !confirm("Reload the saved board and discard your staged changes?")) return;
   retry.hidden = true;
   board.setAttribute("aria-busy", "true");
@@ -528,6 +559,7 @@ async function loadBoard() {
   statusMessage("");
   try {
     draft = await request();
+    boardSubmit = undefined;
     savedContent = content();
     statusMessage("All changes saved.");
   } catch (error) {
@@ -544,18 +576,21 @@ async function loadBoard() {
 }
 
 apply.addEventListener("click", async () => {
-  if (busy || !dirty()) return;
+  if (busy || !canEdit() || !dirty()) return;
   busy = true;
   retry.hidden = true;
   board.setAttribute("aria-busy", "true");
   render();
   statusMessage("Saving changes...");
+  const body = JSON.stringify(draft);
+  boardSubmit = submitKey(boardSubmit, body);
   try {
     draft = await request({
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(draft),
+      headers: { "Content-Type": "application/json", "Idempotency-Key": boardSubmit.key },
+      body,
     });
+    boardSubmit = undefined;
     savedContent = content();
     statusMessage("All changes saved.");
   } catch (error) {
@@ -579,4 +614,71 @@ window.addEventListener("beforeunload", (event) => {
   event.preventDefault();
   event.returnValue = "";
 });
-loadBoard();
+function showSignIn(message = "") {
+  authenticated = false;
+  signInPanel.hidden = false;
+  signOutButton.hidden = true;
+  board.hidden = tabs.hidden = true;
+  signInError.textContent = message;
+  controls();
+}
+
+function clearBoard() {
+  draft = savedContent = boardSubmit = draftSubmit = undefined;
+  collapsedCards.clear();
+  board.replaceChildren();
+  tabs.replaceChildren();
+  statusMessage("");
+}
+
+async function startSession(identity) {
+  if (actor?.id !== identity.id || actor?.role !== identity.role) clearBoard();
+  actor = identity;
+  authenticated = true;
+  signInPanel.hidden = true;
+  signOutButton.hidden = false;
+  board.hidden = tabs.hidden = false;
+  if (draft) render();
+  else await loadBoard();
+}
+
+signInForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = signInForm.querySelector('[type="submit"]');
+  if (button.disabled) return;
+  button.disabled = true;
+  signInError.textContent = "";
+  try {
+    const identity = await request({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(new FormData(signInForm))),
+    }, "/api/auth/login");
+    signInForm.reset();
+    await startSession(identity);
+  } catch (error) {
+    signInError.textContent = error.message;
+  } finally {
+    signInForm.elements.password.value = "";
+    button.disabled = false;
+  }
+});
+
+signOutButton.addEventListener("click", async () => {
+  if (dirty() && !confirm("Sign out and discard staged changes?")) return;
+  signOutButton.disabled = true;
+  try {
+    await request({ method: "POST" }, "/api/auth/logout");
+    clearBoard();
+    actor = undefined;
+    showSignIn();
+  } catch (error) {
+    statusMessage(error.message, true);
+  } finally {
+    signOutButton.disabled = false;
+  }
+});
+
+request(undefined, "/api/auth/session").then(startSession).catch((error) => {
+  showSignIn(error.status === 401 ? "" : error.message);
+});
