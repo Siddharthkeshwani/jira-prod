@@ -16,7 +16,7 @@ from redis import Redis
 from redis.exceptions import RedisError
 
 SESSION_COOKIE = "workboard_session"
-ROLES = {"viewer", "editor", "admin"}
+ROLES = {"viewer", "member", "editor", "admin"}
 IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9._-]{8,128}")
 
 
@@ -63,18 +63,23 @@ def supabase_call(settings, method, path, token=None, **kwargs):
         raise HTTPException(503, "Supabase Auth is unavailable.") from None
 
 
-def verified_user(settings, token):
+def verified_user(settings, token, bootstrap_role):
     if not token or len(token) > 8192:
         raise HTTPException(401, "Sign in to continue.", headers={"WWW-Authenticate": "Bearer"})
     data = supabase_call(settings, "GET", "user", token=token)
-    metadata = data.get("app_metadata")
-    role = metadata.get("workboard_role") if isinstance(metadata, dict) else None
-    if not isinstance(role, str) or role not in ROLES:
-        raise HTTPException(403, "This account has no Workboard role.")
+    if data.get("is_anonymous") is True:
+        raise HTTPException(403, "Anonymous users cannot access Workboard.")
     try:
-        return Actor(UUID(data["id"]), role)
+        user_id = UUID(data["id"])
     except (KeyError, TypeError, ValueError, AttributeError):
         raise HTTPException(401, "Invalid Supabase user.") from None
+    metadata = data.get("app_metadata")
+    role = metadata.get("workboard_role") if isinstance(metadata, dict) else None
+    if role is None:
+        role = bootstrap_role(user_id)
+    if not isinstance(role, str) or role not in ROLES:
+        raise HTTPException(403, "This account has no valid Workboard role.")
+    return Actor(user_id, role)
 
 
 # Check and reserve in one Redis operation. Replays never start a second write.

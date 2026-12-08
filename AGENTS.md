@@ -5,6 +5,7 @@
 - Read secrets strictly from `.env` (never invent extra required keys) and keep `.env.example` synced.
 - **Postgres Driver:** Always use `psycopg2-binary` (never `psycopg[binary]`) with `DATABASE_URL` (Supabase Session Pooler).
 - **No `pyproject.toml`:** Keep all dependencies strictly in flat UTF-8 `requirements.txt` (no BOM, no `-r` includes) and put any pytest config in `pytest.ini` so Vercel never ignores `requirements.txt`.
+- **Auto-Bootstrap Roles:** Automatically grant `admin` to the first authenticated user (and `member` to subsequent users) if they have no role yet, so login works immediately without manual DB edits.
 - Never enforce HTTPS-only cookies on localhost (`127.0.0.1`), use `/tmp` for any temporary files, and use absolute `Path(__file__)` paths for `static/`.
 - Enforce server-side Supabase JWT authentication (`SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY`) with role checks on protected routes.
 

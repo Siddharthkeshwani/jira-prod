@@ -1,0 +1,72 @@
+name: Test and deploy to Vercel
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q -p no:cacheprovider
+
+  deploy:
+    name: Vercel production
+    needs: test
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: vercel-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install Vercel CLI
+        run: npm install --global vercel@68.6.0
+      - name: Deploy tested commit and check readiness before promotion
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+        run: |
+          : "${VERCEL_TOKEN:?Configure the production Vercel token}"
+          : "${VERCEL_ORG_ID:?Configure the production Vercel organization ID}"
+          : "${VERCEL_PROJECT_ID:?Configure the production Vercel project ID}"
+          current_commit() {
+            gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha'
+          }
+          head_commit="$(current_commit)"
+          if [ "$head_commit" != "$GITHUB_SHA" ]; then
+            echo "A newer default-branch commit is available. Skipping this deployment."
+            exit 0
+          fi
+          deployment="$(vercel deploy --prod --skip-domain --yes --token "$VERCEL_TOKEN")"
+          vercel curl "$deployment/api/health" --token "$VERCEL_TOKEN" \
+            | jq -e '.status == "ok" and .db == "ok" and .ai == "ok"'
+          head_commit="$(current_commit)"
+          if [ "$head_commit" != "$GITHUB_SHA" ]; then
+            echo "A newer default-branch commit is available. Leaving this deployment staged."
+            exit 0
+          fi
+          vercel promote "$deployment" --yes --token "$VERCEL_TOKEN"

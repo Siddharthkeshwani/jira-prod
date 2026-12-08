@@ -27,13 +27,17 @@ role must be able to create the `workboard` schema and its board and audit table
 ## Sign in and grant access
 
 Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for the same Supabase project
-as `DATABASE_URL`. Create or invite user accounts with email/password sign-in
-in Supabase Auth. Grant each account a server-managed `workboard_role` in its
-`app_metadata`. Viewers can read the board. Editors and administrators can
-also save edits and request AI drafts. Accounts without a role are denied.
+as `DATABASE_URL`. Create or invite accounts with email/password sign-in in
+Supabase Auth. The first eligible account to authenticate when the board
+has no assigned roles becomes an admin. Later eligible accounts receive
+the member role. Members, editors, and admins can save edits and request
+AI drafts. Viewers can read the board. Workboard stores roles in Supabase
+`app_metadata` and records automatic assignments in the audit log.
 
-For a user you have authorized, run this in the Supabase SQL editor with the
-actual Auth user UUID and the desired role:
+Disable public sign-ups in Supabase if the board is private. Otherwise a
+newly registered account can receive a role on sign-in. To set a role
+explicitly, run the following in the Supabase SQL editor with the authorized
+user's Auth UUID and the desired role.
 
 ```sql
 UPDATE auth.users
@@ -89,7 +93,7 @@ model, and outcome metadata. They omit the problem and generated draft.
 
 ## Tests and health
 
-Install the test runner with `python -m pip install pytest`, then run:
+Install the dependencies with `python -m pip install -r requirements.txt`, then run:
 
 ```powershell
 python -m pytest -q -p no:cacheprovider
@@ -114,6 +118,27 @@ so the app uses the same configuration loader in both environments.
 Keep your local `.env` out of source control and deployment uploads.
 Redeploy after changing those settings.
 
-Add the Supabase Auth settings to Vercel and provision at least one board role
-before deploying. Roll back to a deployment with equivalent access controls
-to keep the board private.
+1. Create or link the Vercel project with the FastAPI preset. Configure
+   `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `GROQ_API_KEY`
+   in Vercel's **Production** environment. Set `REDIS_URL` for distributed
+   limits and duplicate protection, and the LangSmith settings if needed.
+2. In GitHub, create the `production` environment and restrict its deployment
+   branch to your default branch. Add `VERCEL_TOKEN` as an environment secret
+   and add `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` as environment variables.
+3. Push to GitHub. Every push runs pytest. A passing default-branch push
+   stages a Vercel Production deployment, checks `/api/health`, and promotes
+   it. Vercel also runs pytest before packaging application settings.
+   Git-triggered deployments are disabled in `vercel.json`.
+4. To restore the previous deployment, use `vercel rollback` from a linked
+   project. Confirm the previous deployment has equivalent access controls.
+
+## Run the container separately
+
+Vercel uses Python Functions. The Docker image is for a separate container
+deployment. Build it locally, then mount the runtime `.env` read-only and
+ensure container UID 10001 can read it.
+
+```powershell
+docker build -t workboard:prod .
+docker run --rm -p 127.0.0.1:8000:8000 --mount "type=bind,source=$((Resolve-Path .env).Path),target=/app/.env,readonly" workboard:prod
+```

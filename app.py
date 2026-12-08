@@ -17,7 +17,7 @@ from psycopg2.extras import Json, RealDictCursor
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from ai import DraftPlan, DraftRequest, DraftUnavailable, draft_plan, groq_ready
-from security import SESSION_COOKIE, Actor, check_origin, guard, secure_cookie, supabase_call, verified_user
+from security import ROLES, SESSION_COOKIE, Actor, check_origin, guard, secure_cookie, supabase_call, verified_user
 
 ROOT = Path(__file__).resolve().parent
 SETTINGS = dotenv_values(ROOT / ".env", interpolate=False)
@@ -81,14 +81,14 @@ def current_user(request: Request):
         token = request.cookies.get(SESSION_COOKIE)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             check_origin(request)
-    actor = verified_user(SETTINGS, token)
+    actor = verified_user(SETTINGS, token, bootstrap_role)
     request_guard().limit(f"user:{actor.id}", rate_maximum())
     return actor
 
 
 def can_write(actor: Annotated[Actor, Depends(current_user)]):
-    if actor.role not in {"admin", "editor"}:
-        raise HTTPException(403, "An editor or administrator role is required.")
+    if actor.role not in {"admin", "editor", "member"}:
+        raise HTTPException(403, "A member, editor, or administrator role is required.")
     return actor
 
 
@@ -108,7 +108,7 @@ def login(credentials: Credentials, request: Request, response: Response):
     token = session.get("access_token")
     if not isinstance(token, str) or not token:
         raise HTTPException(503, "Supabase Auth returned an invalid session.")
-    actor = verified_user(SETTINGS, token)
+    actor = verified_user(SETTINGS, token, bootstrap_role)
     expires = session.get("expires_in")
     max_age = max(1, min(expires, 3600)) if isinstance(expires, int) else 3600
     response.set_cookie(
@@ -210,6 +210,52 @@ def board_cursor():
         initialize(connection)
         with connection, connection.cursor() as cursor:
             yield cursor
+
+
+def bootstrap_role(user_id: UUID):
+    try:
+        with board_cursor() as cursor:
+            # Serialize role assignment across serverless instances.
+            cursor.execute("SELECT pg_advisory_xact_lock(725031148, 2)")
+            cursor.execute(
+                """SELECT raw_app_meta_data->>'workboard_role' AS role
+                   FROM auth.users WHERE id = %s AND deleted_at IS NULL FOR UPDATE""",
+                (str(user_id),),
+            )
+            account = cursor.fetchone()
+            if not account:
+                raise HTTPException(403, "This Supabase account is unavailable.")
+            if account["role"] is not None:
+                return account["role"]
+
+            cursor.execute(
+                """SELECT EXISTS (
+                      SELECT 1 FROM auth.users
+                      WHERE deleted_at IS NULL AND raw_app_meta_data->>'workboard_role' = ANY(%s)
+                   ) OR EXISTS (
+                      SELECT 1 FROM workboard.audit_logs
+                      WHERE action = 'role.bootstrap' AND actor_role = 'admin'
+                   ) AS initialized""",
+                (sorted(ROLES),),
+            )
+            role = "member" if cursor.fetchone()["initialized"] else "admin"
+            cursor.execute(
+                """UPDATE auth.users
+                   SET raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::jsonb)
+                       || jsonb_build_object('workboard_role', %s::text), updated_at = now()
+                   WHERE id = %s""",
+                (role, str(user_id)),
+            )
+            cursor.execute(
+                """INSERT INTO workboard.audit_logs
+                   (actor_id, actor_role, action, board_revision, details)
+                   SELECT %s, %s, 'role.bootstrap', revision, '{}'::jsonb
+                   FROM workboard.board WHERE id = 1""",
+                (str(user_id), role),
+            )
+            return role
+    except psycopg2.Error as error:
+        raise database_error(error) from error
 
 
 def database_error(error: psycopg2.Error):

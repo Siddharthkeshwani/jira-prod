@@ -1,7 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "fastapi",
-  "buildCommand": "python vercel_env.py",
+  "buildCommand": "python -m pytest -q -p no:cacheprovider && python vercel_env.py",
+  "git": {
+    "deploymentEnabled": false
+  },
   "functions": {
     "app.py": {
       "includeFiles": "{.env,static/**}",

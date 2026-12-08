@@ -69,7 +69,7 @@ function dirty() {
 }
 
 function canEdit() {
-  return authenticated && (actor.role === "editor" || actor.role === "admin");
+  return authenticated && ["member", "editor", "admin"].includes(actor.role);
 }
 
 function controls() {

@@ -24,6 +24,7 @@ def protected_app(monkeypatch):
     monkeypatch.setattr(workboard, "health_result", None)
     store = security.Guard(None)
     monkeypatch.setattr(workboard, "request_guard", lambda: store)
+    monkeypatch.setattr(workboard, "bootstrap_role", Mock(return_value="member"))
     user = {
         "id": str(uuid4()), "app_metadata": {"workboard_role": "editor"},
         "user_metadata": {"workboard_role": "admin"},
@@ -55,8 +56,9 @@ def test_login_roles_and_origin(protected_app):
     user["app_metadata"]["workboard_role"] = "viewer"
     assert client.put("/api/board", json=BOARD, headers={"Idempotency-Key": "viewer-test"}).status_code == 403
     assert client.post("/api/drafts", json={"problem": "Test"}, headers={"Idempotency-Key": "viewer-test"}).status_code == 403
-    user["app_metadata"] = {}
+    user["app_metadata"]["workboard_role"] = "invalid"
     assert client.get("/api/board").status_code == 403
+    workboard.bootstrap_role.assert_not_called()
     assert client.post("/api/auth/logout").status_code == 204
     assert client.get("/api/auth/session").status_code == 401
 
@@ -125,3 +127,37 @@ def test_health_checks_db_and_model(protected_app, monkeypatch):
     degraded = client.get("/api/health")
     assert degraded.status_code == 503
     assert degraded.json() == {"status": "unavailable", "db": "ok", "ai": "unavailable"}
+
+
+def test_unassigned_authenticated_users_get_the_bootstrapped_role(protected_app):
+    client, user, _ = protected_app
+    user["app_metadata"] = {}
+    response = client.post("/api/auth/login", json=LOGIN)
+    assert response.status_code == 200
+    assert response.json()["role"] == "member"
+    assert str(workboard.bootstrap_role.call_args.args[0]) == user["id"]
+    user["is_anonymous"] = True
+    assert client.get("/api/auth/session").status_code == 403
+    workboard.bootstrap_role.assert_called_once()
+
+
+@pytest.mark.parametrize(("initialized", "expected"), [(False, "admin"), (True, "member")])
+def test_role_bootstrap_serializes_and_audits_assignment(monkeypatch, initialized, expected):
+    cursor = Mock()
+    cursor.fetchone.side_effect = [{"role": None}, {"initialized": initialized}]
+
+    @contextmanager
+    def board_cursor():
+        yield cursor
+
+    monkeypatch.setattr(workboard, "board_cursor", board_cursor)
+    user_id = uuid4()
+    assert workboard.bootstrap_role(user_id) == expected
+    lock, select, existing_roles, update, audit = cursor.execute.call_args_list
+    assert "pg_advisory_xact_lock" in lock.args[0]
+    assert "FOR UPDATE" in select.args[0]
+    assert "role.bootstrap" in existing_roles.args[0]
+    assert "jsonb_build_object('workboard_role'" in update.args[0]
+    assert update.args[1] == (expected, str(user_id))
+    assert "INSERT INTO workboard.audit_logs" in audit.args[0]
+    assert audit.args[1] == (str(user_id), expected)
