@@ -1,0 +1,8 @@
+.env
+.env.*
+.venv*/
+.runtime/
+.hallmark/
+.pytest_cache/
+pytest-cache-files-*/
+**/__pycache__/

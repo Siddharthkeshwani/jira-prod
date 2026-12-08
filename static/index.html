@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workboard</title>
+  <meta name="description" content="Plan tasks, assign owners, and track work through release.">
+  <link rel="stylesheet" href="/static/board.css">
+  <script src="/static/board.js" defer></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <a class="brand" href="/"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Workboard</a>
+      <button type="button" id="team" disabled>Team members</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <div>
+        <h1>Task board</h1>
+        <p class="muted">Plan work and track it through release.</p>
+      </div>
+      <button type="button" id="create" disabled>+ New task</button>
+    </div>
+    <noscript>Enable JavaScript to use the task board.</noscript>
+    <nav id="stages" aria-label="Workflow stage"></nav>
+    <div id="board" class="board" aria-busy="true">
+      <p class="message">Loading board&hellip;</p>
+    </div>
+    <button type="button" id="retry" hidden>Reload board</button>
+  </main>
+  <footer class="savebar">
+    <div class="wrap save-inner">
+      <p id="notice" role="status" aria-live="polite"></p>
+      <button type="button" class="primary" id="apply" disabled>Apply changes</button>
+    </div>
+  </footer>
+
+  <dialog id="task-dialog" aria-labelledby="task-heading">
+    <form id="task-form">
+      <h2 id="task-heading">New task</h2>
+      <p class="muted" id="parent-label" hidden></p>
+      <label>Title (required)<input name="title" required maxlength="160"></label>
+      <div>
+        <label>Description<textarea name="description" rows="3" maxlength="4000"></textarea></label>
+        <div id="draft-actions" class="draft-actions" hidden>
+          <button type="button" id="generate-draft">Draft from title</button>
+          <button type="button" id="manual-plan">Plan manually</button>
+        </div>
+        <p id="draft-status" class="muted" role="status"></p>
+      </div>
+      <div class="form-grid">
+        <label>Assignee<select name="assignee_id"></select></label>
+        <label>Status<select name="status"></select></label>
+        <label>Issue date<input name="issue_date" type="date" max="9999-12-31"></label>
+        <label>Due date<input name="due_date" type="date" max="9999-12-31"></label>
+      </div>
+      <section id="plan-review" aria-labelledby="plan-heading" hidden>
+        <h3 id="plan-heading">Review plan</h3>
+        <label>Summary<textarea id="plan-summary" rows="2" maxlength="1200"></textarea></label>
+        <label class="check"><input type="checkbox" id="use-summary"> Use summary as the task description</label>
+        <ol id="plan-steps"></ol>
+        <button type="button" id="add-step">+ Add subtask</button>
+      </section>
+      <div class="actions">
+        <button type="button" data-close>Cancel</button>
+        <button type="submit" class="primary">Stage task</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="team-dialog" aria-labelledby="team-heading">
+    <form id="team-form">
+      <h2 id="team-heading">Team members</h2>
+      <ul id="members"></ul>
+      <label>Member name (required)<input name="name" required maxlength="80"></label>
+      <div class="actions">
+        <button type="button" data-close>Done</button>
+        <button type="submit" class="primary">Add member</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

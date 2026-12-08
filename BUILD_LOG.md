@@ -1,0 +1,30 @@
+# Build log
+
+## Prompt #1 - Build a mobile-friendly Jira-style task board
+
+- **Files created** - `app.py` (FastAPI and atomic Supabase persistence), `static/index.html` (board and forms), `static/board.css` (responsive layout and controls), `static/board.js` (draft workflow, desktop and touch drag-and-drop, and saving), `requirements.txt` (tested Python dependencies), `.env.example` (Supabase configuration template), `.gitignore` (excludes secrets and generated files), `README.md` (setup and usage), and `BUILD_LOG.md` (change tracker).
+- **Files changed** - No pre-existing project files changed. The original virtual environment referenced a missing interpreter, so a workspace-local Python runtime and `.venv-workboard` were prepared.
+- **Libraries / features added** - FastAPI, Uvicorn, Pydantic, Psycopg, python-dotenv, team member assignments, linked subtasks, To do / In progress / QA / Released, keyboard and touch status controls, staged batch saves, and revision checks.
+- **Run / test** - Run `.\.venv-workboard\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000` and open http://127.0.0.1:8000. Verified Python compilation, JavaScript syntax, a live Supabase read, Supabase persistence and conflict handling in a rolled-back transaction, and the desktop and touchscreen workflow in Edge with isolated test data.
+- **Layout check** - Hallmark static and live render checks passed after keeping the mobile status labels on one line at 320px.
+
+## Prompt #2 - Draft task summaries and ordered subtasks with Groq
+
+- **Files created** - `ai.py` (Groq integration, structured draft validation, and LangSmith tracing).
+- **Files changed** - `app.py` (draft endpoint and shared .env settings), `static/index.html` (draft controls and review form), `static/board.js` (review, cancellation, manual fallback, and ordered staging), `static/board.css` (responsive review controls), `requirements.txt` (HTTPX and LangSmith), `.env.example` (Groq and optional LangSmith configuration), `README.md` (workflow and setup), and `BUILD_LOG.md` (this entry).
+- **Libraries / features added** - HTTPX, LangSmith, Groq GPT-OSS 120B, escaped XML prompt boundaries, strict JSON schema and Pydantic validation, editable review, and manual entry. Drafting does not write to Supabase. The original description remains unless the user chooses the summary.
+- **Run / test** - Run `.\.venv-workboard\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000` and open http://127.0.0.1:8000. Verified the live `POST /api/drafts` against Groq, delivery of a LangSmith trace without problem or draft text, prompt delimiter escaping, invalid output rejection, tracing failure without duplicate provider calls, and the new and existing mobile workflows in Edge with isolated test data.
+
+## Prompt #3 - Group subtasks into expandable task cards
+
+- **Files created** - None.
+- **Files changed** - `app.py` (optional issue and due dates), `ai.py` (title-only drafts with optional description context), `static/index.html` (draft button and date fields), `static/board.js` (nested checklists, completion, assignees, dates, and staged removal), `static/board.css` (card separators, details, and strikethrough), `README.md` (workflow), and `BUILD_LOG.md` (this entry).
+- **Libraries / features added** - No new dependencies. Added title-based Groq description drafting and ordered subtask review, expandable parent cards, checkbox completion, and confirmation before removing a task or subtask. Removing a parent stages removal of its subtasks. Apply changes saves edits and removals together.
+- **Run / test** - Run `.\.venv-workboard\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000` and open http://127.0.0.1:8000. Verified a live Groq title-only draft, Supabase date and completion persistence with rollback, and mobile Edge flows for title drafting, manual fallback, collapse, touch dragging, checklist changes, deletion, and saving.
+
+## Prompt #4 - Add traced pytest coverage, health, and Vercel configuration
+
+- **Files created** - `tests/test_drafts.py` (two normal cases, one prompt-delimiter injection case, and one fallback case), `api/index.py` (Vercel ASGI entry point), `vercel.json` and `pyproject.toml` (FastAPI deployment configuration), `vercel_env.py` (private function .env from existing settings), and `.vercelignore` (exclude local secrets and generated files from deploy uploads).
+- **Files changed** - `app.py` (GET /api/health), `.gitignore` (pytest cache exclusions), `README.md` (tests, health, and Vercel setup), and `BUILD_LOG.md` (this entry). Verified that `requirements.txt` is already flat UTF-8 and kept it as the runtime dependency list.
+- **Libraries / features added** - pytest for local development only, redacted LangSmith test traces in the configured project with a -tests suffix, a dependency-free liveness route, and Vercel packaging.
+- **Run / test** - `.\.venv-workboard\Scripts\python.exe -m pytest -q -p no:cacheprovider` passed all four tests and all four redacted traces were confirmed in LangSmith. Verified http://127.0.0.1:8000/api/health and checked the Vercel ASGI entry point, static assets, and dotenv build step locally. No cloud deployment was performed.
