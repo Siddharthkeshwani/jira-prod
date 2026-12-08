@@ -70,7 +70,7 @@ contacting Supabase, Groq, or LangSmith.
 ## Deploy to Vercel
 
 Import the project using the FastAPI preset. The Vercel entry point is
-`api/index.py`, and runtime dependencies are in the flat `requirements.txt`.
+`app.py`, and runtime dependencies are in the flat `requirements.txt`.
 
 In the Vercel project settings, add the variables from `.env.example` that
 you use locally, including `DATABASE_URL` for the Supabase session pooler and

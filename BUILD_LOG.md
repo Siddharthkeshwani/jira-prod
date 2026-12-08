@@ -35,3 +35,10 @@
 - **Files changed** - `requirements.txt` (replaced Psycopg 3 with psycopg2-binary 2.9.13), `app.py` (RealDictCursor, JSON adaptation, and transaction, connection, and error handling), and `BUILD_LOG.md` (this entry).
 - **Libraries / features added** - psycopg2-binary 2.9.13. Preserved the existing SQL, API responses, and optimistic revision checks.
 - **Run / test** - `.\.venv-workboard\Scripts\python.exe -m pytest -q -p no:cacheprovider` passed all four tests on Python 3.13 and the same suite passed on Python 3.12. Verified Supabase reads, connection cleanup, JSONB writes, retries, and revision conflicts with rollback. Confirmed a CPython 3.12 Linux x86-64 wheel resolves. Restarted the local app at http://127.0.0.1:8000.
+
+## Prompt #6 - Use requirements.txt for Vercel dependencies
+
+- **Files created** - None. The deleted configuration contained no pytest settings to migrate.
+- **Files changed** - Removed `pyproject.toml`, updated `vercel.json` to apply function packaging to the standard `app.py` entry point, updated `README.md` to match, and appended this entry to `BUILD_LOG.md`.
+- **Libraries / features added** - None. Verified the flat `requirements.txt` covers all runtime packages, including psycopg2-binary 2.9.13.
+- **Run / test** - `.\.venv-workboard-312\Scripts\python.exe -m pytest -q -p no:cacheprovider` passed all four tests. Verified the root entry point, health, and static assets locally and installed the full runtime dependency set into a Python 3.12 Linux x86-64 wheel target. No Vercel deployment was performed.

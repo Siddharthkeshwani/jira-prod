@@ -3,7 +3,7 @@
   "framework": "fastapi",
   "buildCommand": "python vercel_env.py",
   "functions": {
-    "api/index.py": {
+    "app.py": {
       "includeFiles": "{.env,static/**}",
       "excludeFiles": "{tests/**,**/__pycache__/**}"
     }
